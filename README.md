@@ -150,6 +150,65 @@ make sync       # đồng bộ tốc độ thực tế từ TomTom (chạy liên
 
 ---
 
+## 🌐 Deploy lên VPS bằng Docker
+
+Khuyến nghị dùng VPS Ubuntu có **RAM tối thiểu 2 GB** (do model Random Forest sau khi train nặng ~178 MB và quá trình `seeder`/`trainer` cần đủ bộ nhớ).
+
+### 1. Chuẩn bị môi trường trên VPS
+
+```bash
+# Cài Docker & Docker Compose (Ubuntu)
+sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2
+sudo systemctl enable --now docker
+
+# Clone repo và cấu hình biến môi trường
+git clone <repo-url>
+cd smarttransit-ai
+cp .env.example .env
+```
+
+Mở `.env` để đổi mật khẩu `POSTGRES_PASSWORD` cho môi trường production (và thêm `TOMTOM_API_KEY` nếu muốn đồng bộ dữ liệu thực tế).
+
+### 2. Build và khởi chạy
+
+```bash
+docker compose up --build -d
+```
+
+- Lần đầu chạy, `db` sẽ tự tạo bảng từ `database/schema.sql`, `seeder` nạp dữ liệu mẫu và `trainer` tự huấn luyện model lưu vào `ai_core/models/traffic_model.joblib` (file model không commit lên Git).
+- Kiểm tra các service đã chạy ổn định:
+
+```bash
+docker compose ps
+curl http://localhost:8000/health
+```
+
+### 3. Mở port hoặc gắn domain với Nginx
+
+- **Truy cập trực tiếp qua IP**: mở port `8501` (Dashboard) và `8000` (API, nếu cần) trên firewall (`ufw allow 8501`).
+- **Dùng domain + HTTPS (khuyên dùng)**: trỏ Nginx reverse proxy về `http://127.0.0.1:8501` và nhớ bật WebSocket cho Streamlit:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8501;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+}
+```
+
+### 4. Cập nhật code sau khi deploy
+
+Khi pull code mới cho API hoặc giao diện (không cần seed/train lại):
+
+```bash
+git pull
+docker compose up --build -d backend frontend
+```
+
+---
+
 ## 📊 Dữ liệu
 
 Dữ liệu mô phỏng được sinh bởi `database/mock_data.py`:
@@ -306,6 +365,8 @@ Mỗi lần gọi `/predict` đều được ghi vào bảng `predictions` để
 ---
 
 ## 🖥️ Tính năng dashboard
+
+![SmartTransit AI Dashboard](assets/dashboard.png)
 
 Giao diện tối kiểu trung tâm điều hành (navy, xanh cyan), gồm 6 trang:
 
