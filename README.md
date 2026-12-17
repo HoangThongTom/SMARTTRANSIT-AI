@@ -104,10 +104,10 @@ cp .env.example .env
 
 # 3. Build và chạy toàn bộ hệ thống
 #    (tự động chạy seeder để tạo dữ liệu, rồi trainer để train model)
-docker-compose up --build -d
+docker compose up --build -d
 
 # 4. Kiểm tra các service
-docker-compose ps
+docker compose ps
 ```
 
 Sau khi chạy xong:
@@ -126,11 +126,11 @@ Sau khi chạy xong:
 pip install -r requirements.txt
 
 # 2. Chạy database và sinh dữ liệu (~172,800 bản ghi trong 6 tháng)
-docker-compose up -d db
-docker-compose up seeder
+docker compose up -d db
+docker compose up seeder
 
 # 3. Xử lý dữ liệu và train model
-docker-compose up trainer
+docker compose up trainer
 
 # 4. Chạy backend (từ thư mục gốc project)
 #    PowerShell (Windows):
@@ -440,4 +440,6 @@ make test
 
 ## 📄 Giấy phép
 
-Dự án dùng cho mục đích học tập và portfolio cá nhân. Dữ liệu mô phỏng, không dùng cho mục đích thương mại.
+Dự án phân phối dưới giấy phép **MIT** — xem file [`LICENSE`](LICENSE) để biết chi tiết.
+
+Dữ liệu mô phỏng, không dùng cho mục đích thương mại.

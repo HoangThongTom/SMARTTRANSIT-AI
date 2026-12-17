@@ -36,6 +36,14 @@ API_HOST = os.getenv("API_HOST", "0.0.0.0")
 API_PORT = int(os.getenv("API_PORT", "8000"))
 DEBUG = os.getenv("DEBUG", "false").lower() == "true"
 
+# ─────────────────────────────────────────────────────────────
+# SECURITY CONFIG
+# ─────────────────────────────────────────────────────────────
+API_KEY = os.getenv("API_KEY")  # Set in production: API_KEY=your-secret-key
+
+RATE_LIMIT_REQUESTS = int(os.getenv("RATE_LIMIT_REQUESTS", "100"))  # requests per window
+RATE_LIMIT_WINDOW = int(os.getenv("RATE_LIMIT_WINDOW", "60"))  # window in seconds
+
 
 # ─────────────────────────────────────────────────────────────
 # SQLALCHEMY SETUP

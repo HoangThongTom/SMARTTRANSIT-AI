@@ -1,0 +1,208 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  PYTHON_VERSION: "3.11"
+  POSTGRES_USER: smartuser
+  POSTGRES_PASSWORD: smartpass123
+  POSTGRES_DB: smarttransit
+  DATABASE_URL: postgresql://smartuser:smartpass123@localhost:5432/smarttransit
+
+jobs:
+  # ─────────────────────────────────────────────────────────────
+  # LINT & TYPE CHECK
+  # ─────────────────────────────────────────────────────────────
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff mypy
+          pip install -r backend/requirements.txt 2>/dev/null || true
+
+      - name: Run Ruff (lint)
+        run: |
+          ruff check backend/ ai_core/ tests/ --output-format=github
+
+      - name: Run Ruff (format check)
+        run: |
+          ruff format --check backend/ ai_core/ tests/
+
+      - name: Run MyPy (type check)
+        run: |
+          mypy backend/app/ --ignore-missing-imports --no-error-summary || true
+
+  # ─────────────────────────────────────────────────────────────
+  # UNIT TESTS (Fast, no DB)
+  # ─────────────────────────────────────────────────────────────
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest pytest-cov
+          pip install -r backend/requirements.txt 2>/dev/null || true
+          pip install -r ai_core/requirements.txt 2>/dev/null || true
+
+      - name: Run unit tests (mocked, no DB)
+        run: |
+          python -m pytest tests/ -q --cov=backend/app --cov-report=term-missing --cov-fail-under=50
+
+  # ─────────────────────────────────────────────────────────────
+  # INTEGRATION TESTS (with PostgreSQL)
+  # ─────────────────────────────────────────────────────────────
+  integration-tests:
+    name: Integration Tests (with PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:15-3.4
+        env:
+          POSTGRES_USER: ${{ env.POSTGRES_USER }}
+          POSTGRES_PASSWORD: ${{ env.POSTGRES_PASSWORD }}
+          POSTGRES_DB: ${{ env.POSTGRES_DB }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ${{ env.POSTGRES_USER }} -d ${{ env.POSTGRES_DB }}"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest pytest-cov psycopg2-binary
+          pip install -r backend/requirements.txt 2>/dev/null || true
+
+      - name: Wait for PostgreSQL
+        run: |
+          for i in {1..30}; do
+            if pg_isready -h localhost -p 5432 -U ${{ env.POSTGRES_USER }} -d ${{ env.POSTGRES_DB }}; then
+              echo "PostgreSQL is ready"
+              break
+            fi
+            sleep 2
+          done
+
+      - name: Initialize database schema
+        run: |
+          # Run the SQL schema files to create tables
+          if [ -f database/schema.sql ]; then
+            psql -h localhost -U ${{ env.POSTGRES_USER }} -d ${{ env.POSTGRES_DB }} -f database/schema.sql
+          fi
+          # If there are seed files, run them too
+          if [ -f database/seed.sql ]; then
+            psql -h localhost -U ${{ env.POSTGRES_USER }} -d ${{ env.POSTGRES_DB }} -f database/seed.sql
+          fi
+
+      - name: Run integration tests
+        run: |
+          python -m pytest tests/ -q --cov=backend/app --cov-report=term-missing
+        env:
+          DATABASE_URL: ${{ env.DATABASE_URL }}
+
+  # ─────────────────────────────────────────────────────────────
+  # DOCKER BUILD TEST
+  # ─────────────────────────────────────────────────────────────
+  docker-build:
+    name: Docker Build Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: docker/Dockerfile.backend
+          push: false
+          tags: smarttransit/backend:test
+          load: true
+
+      - name: Build frontend image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: docker/Dockerfile.frontend
+          push: false
+          tags: smarttransit/frontend:test
+          load: true
+
+      - name: Verify images run
+        run: |
+          docker run --rm smarttransit/backend:test python -c "import app.main; print('Backend OK')"
+          docker run --rm smarttransit/frontend:test python -c "import streamlit; print('Frontend OK')"
+
+  # ─────────────────────────────────────────────────────────────
+  # DEPLOY (only on main branch, after all checks pass)
+  # ─────────────────────────────────────────────────────────────
+  deploy:
+    name: Deploy to VPS (Manual Trigger)
+    needs: [lint, unit-tests, integration-tests, docker-build]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            cd /opt/smarttransit
+            git pull origin main
+            docker compose -f docker/docker-compose.yml down
+            docker compose -f docker/docker-compose.yml build --no-cache
+            docker compose -f docker/docker-compose.yml up -d
+            docker system prune -f
+
+      - name: Health check
+        run: |
+          sleep 30
+          curl -f http://${{ secrets.VPS_HOST }}:8000/health || exit 1
+          curl -f http://${{ secrets.VPS_HOST }}:8501/ || exit 1

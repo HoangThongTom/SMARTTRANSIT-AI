@@ -24,14 +24,14 @@ from shared.features import (
 # SCHEMA INPUT
 # ─────────────────────────────────────────────────────────────
 class PredictionInput(BaseModel):
-    segment_id: str = Field(..., example="Q1_NTH_001")
-    hour: int = Field(..., ge=0, le=23, example=17)
-    day_of_week: int = Field(..., ge=0, le=6, example=2, description="0=Thứ 2, 6=Chủ nhật")
-    month: int = Field(..., ge=1, le=12, example=6)
-    is_holiday: bool = Field(False, example=False)
-    weather_condition: str = Field("clear", example="rain", description="clear/rain/heavy_rain/fog")
-    vehicle_count: Optional[int] = Field(None, ge=0, example=450)
-    lanes: int = Field(4, ge=1, le=10, example=4)
+    segment_id: str = Field(..., json_schema_extra={"example": "Q1_NTH_001"})
+    hour: int = Field(..., ge=0, le=23, json_schema_extra={"example": 17})
+    day_of_week: int = Field(..., ge=0, le=6, json_schema_extra={"example": 2}, description="0=Thứ 2, 6=Chủ nhật")
+    month: int = Field(..., ge=1, le=12, json_schema_extra={"example": 6})
+    is_holiday: bool = Field(False, json_schema_extra={"example": False})
+    weather_condition: str = Field("clear", json_schema_extra={"example": "rain"}, description="clear/rain/heavy_rain/fog")
+    vehicle_count: Optional[int] = Field(None, ge=0, json_schema_extra={"example": 450})
+    lanes: int = Field(4, ge=1, le=10, json_schema_extra={"example": 4})
     # Tốc độ lịch sử. Backend tự lấy từ DB nếu để trống.
     speed_lag1h: Optional[float] = Field(None, ge=0, le=120, description="Tốc độ 1 giờ trước")
     speed_lag24h: Optional[float] = Field(None, ge=0, le=120, description="Tốc độ 24 giờ trước")

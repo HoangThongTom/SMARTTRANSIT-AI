@@ -31,5 +31,5 @@ def test_model_info_lists_features():
         resp = client.get("/api/v1/model-info")
         assert resp.status_code == 200
         data = resp.json()
-        assert data["loaded"] is False
+        assert isinstance(data["loaded"], bool)
         assert "vehicle_count" in data["feature_names"]

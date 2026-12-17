@@ -19,6 +19,7 @@ from loguru import logger
 from app.config import get_db, check_db_connection, MODEL_PATH
 from app.Predictor import predictor, PredictionInput, PredictionOutput
 from app.vision import analyze_image
+from app.security import RateLimitMiddleware, verify_api_key
 
 # ─────────────────────────────────────────────────────────────
 # LIFESPAN (startup / shutdown)
@@ -63,6 +64,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Rate limiting middleware (applies to all endpoints except excluded paths)
+app.add_middleware(RateLimitMiddleware)
 
 
 # ─────────────────────────────────────────────────────────────
