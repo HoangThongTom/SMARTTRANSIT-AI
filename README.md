@@ -22,6 +22,14 @@ Kẹt xe là vấn đề lớn ở TP.HCM, đặc biệt vào giờ cao điểm 
 
 ---
 
+## 📸 Demo giao diện
+
+![SmartTransit AI Dashboard](assets/dashboard.png)
+
+*Giao diện **Trung tâm điều hành giao thông** trên Streamlit: hiển thị KPI toàn mạng lưới, biểu đồ phân bổ mức ùn tắc, hiệu năng mô hình AI và các điểm cần chú ý (xem chi tiết các trang ở mục [Tính năng dashboard](#-tính-năng-dashboard)).*
+
+---
+
 ## ✨ Điểm nổi bật
 
 - **End-to-end**: database, pipeline dữ liệu, model, REST API, dashboard và Docker đều nằm trong một repo.
@@ -365,8 +373,6 @@ Mỗi lần gọi `/predict` đều được ghi vào bảng `predictions` để
 ---
 
 ## 🖥️ Tính năng dashboard
-
-![SmartTransit AI Dashboard](assets/dashboard.png)
 
 Giao diện tối kiểu trung tâm điều hành (navy, xanh cyan), gồm 6 trang:
 
