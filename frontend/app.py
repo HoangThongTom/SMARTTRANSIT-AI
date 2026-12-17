@@ -37,7 +37,7 @@ BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
 API = f"{BACKEND_URL}/api/v1"
 
 st.set_page_config(
-    page_title="SmartTransit AI — TP.HCM",
+    page_title="SmartTransit AI — Dự báo ùn tắc giao thông TP.HCM",
     page_icon="🚌",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -993,7 +993,7 @@ with st.sidebar:
     st.markdown(f'<div class="legend-box">{legend_rows}</div>', unsafe_allow_html=True)
 
     st.markdown(
-        '<div class="side-foot">SmartTransit AI v1.1<br>Random Forest · FastAPI · PostgreSQL<br>Dữ liệu mô phỏng cho demo.</div>',
+        '<div class="side-foot">SmartTransit AI v1.1<br>Random Forest · FastAPI · PostgreSQL<br>Dữ liệu mô phỏng + đồng bộ TomTom.</div>',
         unsafe_allow_html=True,
     )
 

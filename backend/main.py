@@ -50,7 +50,7 @@ async def lifespan(app: FastAPI):
 # ─────────────────────────────────────────────────────────────
 app = FastAPI(
     title="SmartTransit AI",
-    description="🚌 API dự báo tình trạng kẹt xe TP.HCM bằng Machine Learning",
+    description="🚌 API dự báo ùn tắc giao thông TP.HCM bằng Machine Learning và Thị giác máy tính",
     version="1.1.0",
     docs_url="/docs",
     redoc_url="/redoc",

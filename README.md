@@ -1,4 +1,4 @@
-# 🚌 SmartTransit AI — Dự báo Kẹt xe TP.HCM bằng Machine Learning
+# 🚌 SmartTransit AI — Dự báo ùn tắc giao thông TP.HCM bằng Machine Learning và Thị giác máy tính
 
 > **Personal project** — Hệ thống end-to-end dự báo mức độ ùn tắc giao thông TP.HCM theo bối cảnh thời gian, thời tiết và lịch sử vận tốc.
 
