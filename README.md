@@ -347,14 +347,6 @@ make test
 - Ghi log dự báo, đánh giá sai số thực tế theo thời gian.
 - Thêm xác thực API và deploy lên cloud.
 
----
-
-## 👤 Tác giả
-
-- **Họ tên:** _Điền tên_
-- **GitHub:** _Điền link GitHub_
-- **Email:** _Điền email_
-- **LinkedIn:** _Điền link LinkedIn (nếu có)_
 
 ---
 
