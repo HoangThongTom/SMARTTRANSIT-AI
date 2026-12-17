@@ -36,8 +36,8 @@ ai_core/models/*.pt
 
 # Environment variables
 .env
-.env.local
-.env.production
+.env.*
+!.env.example
 
 # Database
 *.dump

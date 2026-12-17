@@ -18,7 +18,7 @@ Kẹt xe là vấn đề lớn ở TP.HCM, đặc biệt vào giờ cao điểm 
 - Dự báo mức độ kẹt xe của từng đoạn đường bằng học máy.
 - Hiển thị bản đồ, biểu đồ và kết quả dự báo trên web dashboard.
 
-> ⚠️ **Lưu ý:** Dữ liệu trong project là dữ liệu **mô phỏng** (mock data) có tọa độ thật của các tuyến đường TP.HCM, dùng cho mục đích học tập và demo. Dữ liệu `/api/v1/realtime` là ảnh chụp tại thời điểm chạy seeder, không phải dữ liệu live.
+> ⚠️ **Lưu ý:** Dữ liệu lịch sử trong project là dữ liệu **mô phỏng** (mock data) có tọa độ thật của các tuyến đường TP.HCM, dùng cho mục đích học tập và demo. Trạng thái hiện tại có thể đồng bộ từ TomTom Traffic API qua `database/sync_tomtom.py`; nếu chưa chạy đồng bộ, `/api/v1/realtime` trả về bản ghi gần nhất trong dữ liệu mô phỏng.
 
 ---
 
@@ -52,7 +52,7 @@ PostgreSQL (database/)  ──►  AI Core (ai_core/): xử lý dữ liệu + tr
 
 ```
 smarttransit-ai/
-├── database/         # schema.sql + mock_data.py (sinh dữ liệu mô phỏng TP.HCM)
+├── database/         # schema.sql + mock_data.py (seed) + sync_tomtom.py (đồng bộ thực tế)
 ├── ai_core/          # xử lý dữ liệu, train model, notebooks EDA
 │   ├── src/          # data_processing.py, train_pipeline.py
 │   ├── notebooks/    # 01_EDA_traffic.ipynb, 02_feature_importance.ipynb
@@ -145,6 +145,7 @@ make train      # train model
 make backend    # chạy API
 make frontend   # chạy dashboard
 make test       # chạy test
+make sync       # đồng bộ tốc độ thực tế từ TomTom (chạy liên tục)
 ```
 
 ---
@@ -159,6 +160,22 @@ Dữ liệu mô phỏng được sinh bởi `database/mock_data.py`:
 - Mẫu kẹt xe theo giờ cao điểm (7–8h sáng, 17–18h chiều), cuối tuần thấp hơn ngày thường, tăng khi mưa.
 - Các bảng chính: `districts`, `road_segments`, `traffic_records`, `predictions`, `special_events`.
 - View thống kê: `current_traffic_status`, `hourly_congestion_stats`.
+
+### Đồng bộ dữ liệu thời gian thực (TomTom)
+
+`database/sync_tomtom.py` gọi TomTom Traffic Flow API cho từng đoạn đường và ghi tốc độ thực tế vào `traffic_records`.
+
+- Cần API key miễn phí: đăng ký tài khoản tại [MyTomTom](https://my.tomtom.com/), vào mục **API & SDK Keys** (https://my.tomtom.com/keys), sao chép key có sẵn (**My first API key**) rồi thêm vào `.env`: `TOMTOM_API_KEY=...`
+- Mức kẹt tính theo tỉ lệ tốc độ hiện tại / tốc độ lý tưởng (đường đóng → kẹt nặng). Số xe và thời tiết để trống vì TomTom không cung cấp.
+- View `current_traffic_status` lấy bản ghi mới nhất **≤ thời điểm hiện tại**, nên dashboard hiển thị đúng giờ hiện tại.
+
+```bash
+python database/sync_tomtom.py                        # đồng bộ 1 lần
+python database/sync_tomtom.py --loop --interval 2700 # chạy liên tục, 45 phút/lần
+make sync                                             # tương đương lệnh trên
+```
+
+Gói miễn phí của TomTom Traffic Flow API Segment Data là 20.000 request/tháng. 20 đoạn × 45 phút ≈ 640 request/ngày ≈ 19.200 request/tháng, vừa gói miễn phí. Nếu muốn đồng bộ dày hơn (ví dụ 15 phút/lần) thì cần giảm số đoạn đường hoặc nâng cấp gói.
 
 ---
 
@@ -290,10 +307,14 @@ Mỗi lần gọi `/predict` đều được ghi vào bảng `predictions` để
 
 ## 🖥️ Tính năng dashboard
 
-- **🗺️ Bản đồ thời gian thực** — bản đồ Folium hiển thị 20 đoạn đường theo màu mức kẹt, lọc theo quận.
-- **📊 Phân tích thống kê** — biểu đồ mức kẹt và tốc độ theo giờ, heatmap cả tuần.
-- **🤖 Dự báo AI** — chọn đoạn đường, giờ, thời tiết, ngày lễ rồi bấm dự báo; hiển thị nhãn, độ tin cậy, xác suất từng mức và khuyến nghị.
-- **📍 Điểm kẹt xe** — bản đồ và bảng xếp hạng các đoạn đường kẹt nặng nhất.
+Giao diện tối kiểu trung tâm điều hành (navy, xanh cyan), gồm 6 trang:
+
+- **Tổng quan** — KPI mạng lưới, phân bổ mức ùn tắc, hiệu năng model AI và các điểm cần chú ý.
+- **Bản đồ giám sát** — bản đồ Folium nền tối hiển thị 20 đoạn đường theo màu mức kẹt, lọc theo quận, kèm danh sách đoạn đường.
+- **Phân tích thống kê** — biểu đồ mức kẹt và tốc độ theo giờ, heatmap cả tuần, lọc theo ngày trong tuần.
+- **Dự báo AI** — chọn đoạn đường, giờ, thời tiết, ngày lễ rồi bấm dự báo; hiển thị nhãn, độ tin cậy, xác suất từng mức và khuyến nghị.
+- **Điểm kẹt xe** — bản đồ và bảng xếp hạng các đoạn đường kẹt nặng nhất.
+- **Camera AI (thử nghiệm)** — tải ảnh giao thông lên để YOLO đếm xe và dùng số liệu đó cho model dự báo.
 
 ---
 
@@ -334,14 +355,14 @@ make test
 
 ## ⚠️ Hạn chế
 
-- Dữ liệu là **mô phỏng**, chưa lấy từ cảm biến hay API giao thông thật (Google Maps, TomTom...).
-- Dữ liệu `/api/v1/realtime` chỉ là trạng thái cuối cùng lúc seed, không tự cập nhật theo thời gian thực.
+- Dữ liệu lịch sử (6 tháng) là **mô phỏng**. Trạng thái hiện tại chỉ là dữ liệu thật khi chạy `database/sync_tomtom.py` với API key TomTom; nếu không, dashboard dùng bản ghi mô phỏng gần nhất.
+- TomTom không trả về số lượng xe và thời tiết, nên các trường này để trống ở bản ghi đồng bộ.
 - Số lượng đoạn đường còn ít (20 đoạn, 8 quận).
 - Chưa có xác thực người dùng, phân quyền hay giới hạn tần suất gọi API.
 
 ## 🚀 Hướng phát triển
 
-- Kết nối dữ liệu giao thông thật theo thời gian thực.
+- Bổ sung nguồn thời tiết thực tế và mở rộng thêm đoạn đường được theo dõi.
 - Thử nghiệm thêm các model khác (XGBoost, LightGBM) và so sánh kết quả.
 - Thêm tính năng tìm tuyến đường thay thế ít kẹt hơn.
 - Ghi log dự báo, đánh giá sai số thực tế theo thời gian.

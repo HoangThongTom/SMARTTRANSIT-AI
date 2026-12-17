@@ -1,0 +1,56 @@
+{
+  "accuracy": 0.9488,
+  "f1_weighted": 0.9489,
+  "f1_macro": 0.9442,
+  "confusion_matrix": [
+    [
+      10566,
+      234,
+      0,
+      0
+    ],
+    [
+      337,
+      12721,
+      425,
+      0
+    ],
+    [
+      0,
+      377,
+      5364,
+      172
+    ],
+    [
+      0,
+      0,
+      233,
+      4323
+    ]
+  ],
+  "trained_at": "2026-12-17T09:58:13.242983",
+  "model_type": "RandomForestClassifier",
+  "n_features": 18,
+  "feature_names": [
+    "hour",
+    "day_of_week",
+    "month",
+    "is_holiday",
+    "is_weekend",
+    "is_rush_hour",
+    "weather_encoded",
+    "vehicle_count",
+    "hour_sin",
+    "hour_cos",
+    "dow_sin",
+    "dow_cos",
+    "month_sin",
+    "month_cos",
+    "speed_lag1h",
+    "speed_lag24h",
+    "speed_rolling3h",
+    "lanes"
+  ],
+  "cv_mean": 0.9505,
+  "cv_std": 0.0018
+}

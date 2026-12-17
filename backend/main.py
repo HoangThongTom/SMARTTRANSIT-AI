@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import Optional, List
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Depends, Query
+from fastapi import FastAPI, HTTPException, Depends, Query, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
@@ -18,6 +18,7 @@ from loguru import logger
 
 from app.config import get_db, check_db_connection, MODEL_PATH
 from app.Predictor import predictor, PredictionInput, PredictionOutput
+from app.vision import analyze_image
 
 # ─────────────────────────────────────────────────────────────
 # LIFESPAN (startup / shutdown)
@@ -238,6 +239,7 @@ def _fetch_speed_lags(db: Session, segment_id: str) -> dict:
             SELECT avg_speed_kmh
             FROM traffic_records
             WHERE segment_id = :sid AND avg_speed_kmh IS NOT NULL
+              AND recorded_at <= NOW()
             ORDER BY recorded_at DESC
             LIMIT 49
         """), {"sid": segment_id}).scalars().all()
@@ -344,6 +346,25 @@ def predict_batch(inputs: List[PredictionInput], db: Session = Depends(get_db)):
             results.append({"segment_id": inp.segment_id, "error": str(e)})
 
     return {"count": len(results), "predictions": results}
+
+
+# ─────────────────────────────────────────────────────────────
+# COMPUTER VISION (thử nghiệm)
+# ─────────────────────────────────────────────────────────────
+@app.post("/api/v1/vision/analyze", tags=["Computer Vision"])
+async def vision_analyze(file: UploadFile = File(...)):
+    """
+    Phân tích ảnh camera giao thông bằng YOLO.
+    Đếm xe theo loại, ước lượng mức kẹt và trả về ảnh đã vẽ khung.
+    """
+    data = await file.read()
+    try:
+        return analyze_image(data)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.error(f"Vision error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 # ─────────────────────────────────────────────────────────────

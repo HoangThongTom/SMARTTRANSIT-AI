@@ -1,6 +1,6 @@
 PY ?= python
 
-.PHONY: install up down seed train backend frontend test
+.PHONY: install up down seed train backend frontend test sync
 
 install:
 	$(PY) -m pip install -r requirements.txt
@@ -22,6 +22,9 @@ backend:
 
 frontend:
 	cd frontend && $(PY) -m streamlit run app.py
+
+sync:
+	$(PY) database/sync_tomtom.py --loop
 
 test:
 	$(PY) -m pytest tests -q

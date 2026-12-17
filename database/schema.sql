@@ -128,6 +128,7 @@ FROM road_segments rs
 LEFT JOIN LATERAL (
     SELECT * FROM traffic_records
     WHERE segment_id = rs.segment_id
+      AND recorded_at <= NOW()
     ORDER BY recorded_at DESC
     LIMIT 1
 ) tr ON true;
