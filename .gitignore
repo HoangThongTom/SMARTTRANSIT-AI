@@ -33,6 +33,8 @@ ai_core/models/*.pkl
 ai_core/models/*.joblib
 ai_core/models/*.h5
 ai_core/models/*.pt
+ai_core/models/*.npy
+ai_core/models/*.onnx
 
 # Environment variables
 .env

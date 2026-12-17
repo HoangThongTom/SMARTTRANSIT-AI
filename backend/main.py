@@ -17,7 +17,7 @@ from sqlalchemy import text
 from loguru import logger
 
 from app.config import get_db, check_db_connection, MODEL_PATH
-from app.Predictor import predictor, PredictionInput, PredictionOutput
+from app.Predictor import predictor, PredictionInput, PredictionOutput, PredictionInputBatch
 from app.vision import analyze_image
 from app.security import RateLimitMiddleware, verify_api_key
 
@@ -33,11 +33,11 @@ async def lifespan(app: FastAPI):
     if not check_db_connection():
         logger.warning("⚠️  Database chưa kết nối được — một số endpoint sẽ không hoạt động")
 
-    # Load AI model
+    # Load ALL AI models
     metrics_path = MODEL_PATH.replace("traffic_model.joblib", "metrics.json")
     try:
-        predictor.load(MODEL_PATH, metrics_path)
-        logger.success("✅ AI Model loaded thành công")
+        predictor.load_all(metrics_path)
+        logger.success("✅ All AI Models loaded thành công")
     except FileNotFoundError as e:
         logger.warning(f"⚠️  {e} — Hãy chạy train_pipeline.py trước")
 
@@ -309,6 +309,7 @@ def predict_congestion(inp: PredictionInput, db: Session = Depends(get_db)):
     - **hour**: Giờ cần dự báo (0-23)
     - **day_of_week**: Ngày trong tuần (0=Thứ 2, 6=Chủ nhật)
     - **weather_condition**: Thời tiết (clear/rain/heavy_rain/fog)
+    - **model_name**: (Optional) Model dùng dự báo: "best", "rf", "xgb", "lgbm", "lstm"
     - Các trường `speed_lag*` để trống sẽ được tự lấy từ lịch sử DB.
     """
     if not predictor.is_loaded:
@@ -319,7 +320,7 @@ def predict_congestion(inp: PredictionInput, db: Session = Depends(get_db)):
     try:
         if any(v is None for v in (inp.speed_lag1h, inp.speed_lag24h, inp.speed_rolling3h)):
             inp = _fill_lags(inp, _fetch_speed_lags(db, inp.segment_id))
-        result = predictor.predict(inp)
+        result = predictor.predict(inp, db)
         _save_prediction(db, inp, result)
         return result
     except Exception as e:
@@ -328,28 +329,28 @@ def predict_congestion(inp: PredictionInput, db: Session = Depends(get_db)):
 
 
 @app.post("/api/v1/predict/batch", tags=["AI Prediction"])
-def predict_batch(inputs: List[PredictionInput], db: Session = Depends(get_db)):
+def predict_batch(batch_input: PredictionInputBatch, db: Session = Depends(get_db)):
     """Dự báo nhiều đoạn đường cùng lúc (tối đa 50)."""
-    if len(inputs) > 50:
+    if len(batch_input.inputs) > 50:
         raise HTTPException(status_code=400, detail="Tối đa 50 segments mỗi batch")
     if not predictor.is_loaded:
         raise HTTPException(status_code=503, detail="AI Model chưa sẵn sàng")
 
     lag_cache = {}
     results = []
-    for inp in inputs:
+    for inp in batch_input.inputs:
         try:
             if any(v is None for v in (inp.speed_lag1h, inp.speed_lag24h, inp.speed_rolling3h)):
                 if inp.segment_id not in lag_cache:
                     lag_cache[inp.segment_id] = _fetch_speed_lags(db, inp.segment_id)
                 inp = _fill_lags(inp, lag_cache[inp.segment_id])
-            res = predictor.predict(inp)
+            res = predictor.predict(inp, db)
             _save_prediction(db, inp, res)
             results.append(res.model_dump())
         except Exception as e:
             results.append({"segment_id": inp.segment_id, "error": str(e)})
 
-    return {"count": len(results), "predictions": results}
+    return {"count": len(results), "predictions": results, "model_used": predictor.current_model_display}
 
 
 # ─────────────────────────────────────────────────────────────

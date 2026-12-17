@@ -143,6 +143,19 @@ def call_predict(payload: dict):
         return {"error": str(e)}
 
 
+@st.cache_data(ttl=300)
+def fetch_model_comparison():
+    """Lấy bảng so sánh model từ /api/v1/model-info."""
+    try:
+        r = requests.get(f"{API}/model-info", timeout=5)
+        if r.ok:
+            data = r.json()
+            return data.get("metrics", {}).get("comparison", {})
+    except Exception:
+        pass
+    return {}
+
+
 # ─────────────────────────────────────────────────────────────
 # SMALL HELPERS
 # ─────────────────────────────────────────────────────────────
@@ -395,6 +408,7 @@ def page_overview(district, district_name):
   <div class="info-row"><span>Thuật toán</span><strong>{esc(model.get("model_type", "—"))}</strong></div>
   <div class="info-row"><span>Số đặc trưng</span><strong>{esc(model.get("n_features", "—"))}</strong></div>
   <div class="info-row"><span>Huấn luyện lúc</span><strong>{esc(format_model_time(metrics.get("trained_at")))}</strong></div>
+  <div class="info-row"><span>Model hiện tại</span><strong>{esc(model.get("current_model_display", "—"))}</strong></div>
 </div>
 """,
                     unsafe_allow_html=True,
@@ -404,6 +418,78 @@ def page_overview(district, district_name):
                     '<div class="road-meta">Chưa lấy được thông tin model từ /api/v1/model-info.</div>',
                     unsafe_allow_html=True,
                 )
+            
+            # Model comparison chart
+            comparison = fetch_model_comparison()
+            if comparison:
+                st.markdown('<div style="height:.5rem"></div>', unsafe_allow_html=True)
+                with glass_panel():
+                    panel_title("So sánh hiệu năng các Model", "Accuracy & F1 Score")
+                    
+                    model_names = []
+                    accuracies = []
+                    f1_weights = []
+                    f1_macros = []
+                    
+                    for key, val in comparison.items():
+                        display_name = {
+                            "rf": "Random Forest",
+                            "xgb": "XGBoost", 
+                            "lgbm": "LightGBM",
+                            "dl_lstm": "LSTM",
+                            "dl_gru": "GRU",
+                            "lstm": "LSTM",
+                            "gru": "GRU",
+                        }.get(key, key.upper())
+                        
+                        model_names.append(display_name)
+                        accuracies.append(val.get("accuracy", 0) * 100)
+                        f1_weights.append(val.get("f1_weighted", 0) * 100)
+                        f1_macros.append(val.get("f1_macro", 0) * 100)
+                    
+                    if model_names:
+                        fig_comp = go.Figure()
+                        
+                        fig_comp.add_trace(go.Bar(
+                            name="Accuracy",
+                            x=model_names,
+                            y=accuracies,
+                            marker_color=CYAN,
+                            text=[f"{v:.1f}%" for v in accuracies],
+                            textposition="outside",
+                            hovertemplate="%{x}<br>Accuracy: %{y:.1f}%<extra></extra>",
+                        ))
+                        
+                        fig_comp.add_trace(go.Bar(
+                            name="F1 Weighted",
+                            x=model_names,
+                            y=f1_weights,
+                            marker_color=BLUE,
+                            text=[f"{v:.1f}%" for v in f1_weights],
+                            textposition="outside",
+                            hovertemplate="%{x}<br>F1 Weighted: %{y:.1f}%<extra></extra>",
+                        ))
+                        
+                        fig_comp.add_trace(go.Bar(
+                            name="F1 Macro",
+                            x=model_names,
+                            y=f1_macros,
+                            marker_color="#fb923c",
+                            text=[f"{v:.1f}%" for v in f1_macros],
+                            textposition="outside",
+                            hovertemplate="%{x}<br>F1 Macro: %{y:.1f}%<extra></extra>",
+                        ))
+                        
+                        style_figure(fig_comp, height=300)
+                        fig_comp.update_layout(
+                            barmode="group",
+                            bargap=0.25,
+                            bargroupgap=0.1,
+                            yaxis=dict(range=[0, 105], title="Score (%)"),
+                            legend=dict(orientation="h", y=1.02, x=0.5, xanchor="center"),
+                            margin=dict(l=10, r=10, t=10, b=10),
+                        )
+                        render_chart(fig_comp)
 
     st.markdown('<div style="height:.8rem"></div>', unsafe_allow_html=True)
 
@@ -667,9 +753,27 @@ def page_predict():
     page_header(
         "AI PREDICTION",
         "Dự báo mức ùn tắc",
-        "Chọn bối cảnh chuyến đi; mô hình Random Forest dự báo mức kẹt, xác suất từng mức và tốc độ ước tính.",
-        [chip("Random Forest"), chip("4 mức ùn tắc")],
+        "Chọn bối cảnh chuyến đi và model AI để dự báo mức kẹt, xác suất từng mức và tốc độ ước tính.",
+        [chip("Multi-Model"), chip("4 mức ùn tắc")],
     )
+    
+    # Load model info for dropdown
+    model_info = fetch_model_info()
+    available_models = {}
+    if model_info and model_info.get("available_models"):
+        available_models = model_info["available_models"]
+    else:
+        available_models = {
+            "best": "🏆 Best (tự động chọn)",
+            "rf": "🌳 Random Forest",
+            "xgb": "🚀 XGBoost",
+            "lgbm": "💡 LightGBM",
+        }
+    
+    # Thêm LSTM nếu có
+    if "lstm" in str(model_info).lower():
+        available_models["lstm"] = "🧠 LSTM (ONNX)"
+
     seg_options = get_segment_options(fetch_segments())
 
     with st.form("predict_form"):
@@ -694,6 +798,14 @@ def page_predict():
             )
             month = st.number_input("Tháng", 1, 12, datetime.now().month)
             is_holiday = st.checkbox("Ngày lễ / nghỉ")
+            
+            # Model selection
+            model_key = st.selectbox(
+                "Model AI",
+                list(available_models.keys()),
+                format_func=lambda x: available_models.get(x, x),
+                help="Chọn model để dự báo. 'best' dùng model tốt nhất theo metrics."
+            )
 
         submitted = submit_button("Dự báo ngay")
 
@@ -706,8 +818,9 @@ def page_predict():
             "weather_condition": weather,
             "is_holiday": is_holiday,
             "lanes": int(selected_seg["lanes"]),
+            "model_name": model_key,
         }
-        with st.spinner("AI đang phân tích bối cảnh giao thông..."):
+        with st.spinner(f"AI ({available_models.get(model_key, model_key)}) đang phân tích..."):
             result = call_predict(payload)
 
         if "error" in result:
@@ -720,6 +833,7 @@ def page_predict():
                 ("Tháng", f"Tháng {int(month)}"),
                 ("Ngày lễ", "Có" if is_holiday else "Không"),
                 ("Làn xe", str(selected_seg["lanes"])),
+                ("Model dùng", available_models.get(model_key, model_key)),
             ]
             render_prediction_result(result, context_rows)
 

@@ -1,56 +1,261 @@
 {
-  "accuracy": 0.9488,
-  "f1_weighted": 0.9489,
-  "f1_macro": 0.9442,
-  "confusion_matrix": [
-    [
-      10566,
-      234,
-      0,
-      0
+  "rf": {
+    "model_name": "Random Forest",
+    "accuracy": 0.9488,
+    "f1_weighted": 0.9489,
+    "f1_macro": 0.9442,
+    "confusion_matrix": [
+      [
+        10566,
+        234,
+        0,
+        0
+      ],
+      [
+        337,
+        12721,
+        425,
+        0
+      ],
+      [
+        0,
+        377,
+        5364,
+        172
+      ],
+      [
+        0,
+        0,
+        233,
+        4323
+      ]
     ],
-    [
-      337,
-      12721,
-      425,
-      0
+    "trained_at": "2026-12-17T18:45:36.473307",
+    "model_type": "RandomForestClassifier",
+    "n_features": 18,
+    "feature_names": [
+      "hour",
+      "day_of_week",
+      "month",
+      "is_holiday",
+      "is_weekend",
+      "is_rush_hour",
+      "weather_encoded",
+      "vehicle_count",
+      "hour_sin",
+      "hour_cos",
+      "dow_sin",
+      "dow_cos",
+      "month_sin",
+      "month_cos",
+      "speed_lag1h",
+      "speed_lag24h",
+      "speed_rolling3h",
+      "lanes"
     ],
-    [
-      0,
-      377,
-      5364,
-      172
+    "feature_importance": {
+      "vehicle_count": 0.3054711407775136,
+      "speed_lag24h": 0.10876348156165061,
+      "hour_cos": 0.09116435064900436,
+      "is_rush_hour": 0.09067602909520021,
+      "hour": 0.09047895573861925,
+      "speed_rolling3h": 0.08820248748244765,
+      "hour_sin": 0.052834404469354855,
+      "weather_encoded": 0.05275689205735014,
+      "speed_lag1h": 0.03993903249179892,
+      "dow_sin": 0.02121358568010751,
+      "is_weekend": 0.02115693327460146,
+      "day_of_week": 0.02096405911807278,
+      "dow_cos": 0.0041376197644387306,
+      "month": 0.0037393561269033595,
+      "month_cos": 0.003729604582813935,
+      "month_sin": 0.0025982114157674097,
+      "lanes": 0.0020932889255338974,
+      "is_holiday": 8.056678882139566e-05
+    },
+    "cv_mean": 0.9505,
+    "cv_std": 0.0018
+  },
+  "xgb": {
+    "model_name": "XGBoost",
+    "accuracy": 0.9501,
+    "f1_weighted": 0.9501,
+    "f1_macro": 0.9452,
+    "confusion_matrix": [
+      [
+        10561,
+        239,
+        0,
+        0
+      ],
+      [
+        308,
+        12848,
+        327,
+        0
+      ],
+      [
+        0,
+        463,
+        5291,
+        159
+      ],
+      [
+        0,
+        0,
+        237,
+        4319
+      ]
     ],
-    [
-      0,
-      0,
-      233,
-      4323
-    ]
-  ],
-  "trained_at": "2026-12-17T09:58:13.242983",
-  "model_type": "RandomForestClassifier",
-  "n_features": 18,
-  "feature_names": [
-    "hour",
-    "day_of_week",
-    "month",
-    "is_holiday",
-    "is_weekend",
-    "is_rush_hour",
-    "weather_encoded",
-    "vehicle_count",
-    "hour_sin",
-    "hour_cos",
-    "dow_sin",
-    "dow_cos",
-    "month_sin",
-    "month_cos",
-    "speed_lag1h",
-    "speed_lag24h",
-    "speed_rolling3h",
-    "lanes"
-  ],
-  "cv_mean": 0.9505,
-  "cv_std": 0.0018
+    "trained_at": "2026-12-17T18:46:41.881906",
+    "model_type": "XGBClassifier",
+    "n_features": 18,
+    "feature_names": [
+      "hour",
+      "day_of_week",
+      "month",
+      "is_holiday",
+      "is_weekend",
+      "is_rush_hour",
+      "weather_encoded",
+      "vehicle_count",
+      "hour_sin",
+      "hour_cos",
+      "dow_sin",
+      "dow_cos",
+      "month_sin",
+      "month_cos",
+      "speed_lag1h",
+      "speed_lag24h",
+      "speed_rolling3h",
+      "lanes"
+    ],
+    "feature_importance": {
+      "vehicle_count": 0.2334316223859787,
+      "is_rush_hour": 0.20981384813785553,
+      "hour_cos": 0.13528449833393097,
+      "hour": 0.0876181498169899,
+      "is_weekend": 0.07358396053314209,
+      "weather_encoded": 0.061643704771995544,
+      "day_of_week": 0.05744994059205055,
+      "hour_sin": 0.050230927765369415,
+      "speed_rolling3h": 0.03667500615119934,
+      "speed_lag24h": 0.03100709244608879,
+      "dow_sin": 0.005312770139425993,
+      "speed_lag1h": 0.003930388949811459,
+      "dow_cos": 0.0031643810216337442,
+      "lanes": 0.0024564568884670734,
+      "month_sin": 0.0023146311286836863,
+      "month_cos": 0.0022415537387132645,
+      "month": 0.002209991216659546,
+      "is_holiday": 0.0016311670187860727
+    },
+    "cv_mean": 0.9519,
+    "cv_std": 0.001
+  },
+  "lgbm": {
+    "model_name": "LightGBM",
+    "accuracy": 0.9477,
+    "f1_weighted": 0.9479,
+    "f1_macro": 0.9434,
+    "confusion_matrix": [
+      [
+        10593,
+        207,
+        0,
+        0
+      ],
+      [
+        354,
+        12575,
+        554,
+        0
+      ],
+      [
+        0,
+        309,
+        5405,
+        199
+      ],
+      [
+        0,
+        0,
+        193,
+        4363
+      ]
+    ],
+    "trained_at": "2026-12-17T18:48:17.478317",
+    "model_type": "LGBMClassifier",
+    "n_features": 18,
+    "feature_names": [
+      "hour",
+      "day_of_week",
+      "month",
+      "is_holiday",
+      "is_weekend",
+      "is_rush_hour",
+      "weather_encoded",
+      "vehicle_count",
+      "hour_sin",
+      "hour_cos",
+      "dow_sin",
+      "dow_cos",
+      "month_sin",
+      "month_cos",
+      "speed_lag1h",
+      "speed_lag24h",
+      "speed_rolling3h",
+      "lanes"
+    ],
+    "feature_importance": {
+      "vehicle_count": 12696.0,
+      "speed_rolling3h": 12465.0,
+      "speed_lag24h": 10173.0,
+      "speed_lag1h": 10123.0,
+      "hour": 3810.0,
+      "hour_cos": 3790.0,
+      "day_of_week": 2954.0,
+      "weather_encoded": 2822.0,
+      "month": 2333.0,
+      "month_sin": 1948.0,
+      "dow_sin": 1611.0,
+      "hour_sin": 1436.0,
+      "lanes": 1209.0,
+      "dow_cos": 945.0,
+      "is_rush_hour": 799.0,
+      "month_cos": 591.0,
+      "is_weekend": 172.0,
+      "is_holiday": 78.0
+    },
+    "cv_mean": 0.9487,
+    "cv_std": 0.0006
+  },
+  "comparison": {
+    "rf": {
+      "accuracy": 0.9488,
+      "f1_weighted": 0.9489,
+      "f1_macro": 0.9442,
+      "cv_mean": 0.9505,
+      "cv_std": 0.0018,
+      "model_type": "RandomForestClassifier"
+    },
+    "xgb": {
+      "accuracy": 0.9501,
+      "f1_weighted": 0.9501,
+      "f1_macro": 0.9452,
+      "cv_mean": 0.9519,
+      "cv_std": 0.001,
+      "model_type": "XGBClassifier"
+    },
+    "lgbm": {
+      "accuracy": 0.9477,
+      "f1_weighted": 0.9479,
+      "f1_macro": 0.9434,
+      "cv_mean": 0.9487,
+      "cv_std": 0.0006,
+      "model_type": "LGBMClassifier"
+    }
+  },
+  "best_model": "xgb",
+  "updated_at": "2026-12-17T18:48:18.580610"
 }

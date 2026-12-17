@@ -59,7 +59,10 @@ def client():
 def mock_predictor():
     """Mock predictor to avoid loading real model."""
     from app.Predictor import predictor
-    original_model = predictor._model
+    # Store original state
+    original_ml_models = predictor._ml_models.copy() if hasattr(predictor, '_ml_models') else {}
+    original_dl_session = predictor._dl_session
+    original_current_model = predictor._current_model
     original_metrics = predictor._metrics
     
     # Create a mock model
@@ -69,13 +72,18 @@ def mock_predictor():
     mock_model.classes_ = [0, 1, 2, 3]
     mock_model.n_features_in_ = 21
     
-    predictor._model = mock_model
-    predictor._metrics = {"accuracy": 0.85, "f1_macro": 0.83}
+    # Set up mock ML models
+    predictor._ml_models = {"rf": mock_model, "xgb": mock_model, "lgbm": mock_model}
+    predictor._dl_session = None
+    predictor._current_model = "rf"
+    predictor._metrics = {"accuracy": 0.85, "f1_macro": 0.83, "comparison": {}}
     
     yield predictor
     
     # Restore
-    predictor._model = original_model
+    predictor._ml_models = original_ml_models
+    predictor._dl_session = original_dl_session
+    predictor._current_model = original_current_model
     predictor._metrics = original_metrics
 
 
@@ -83,10 +91,23 @@ def mock_predictor():
 def mock_predictor_not_loaded():
     """Mock predictor as NOT loaded."""
     from app.Predictor import predictor
-    original_model = predictor._model
-    predictor._model = None
+    original_ml_models = predictor._ml_models.copy() if hasattr(predictor, '_ml_models') else {}
+    original_dl_session = predictor._dl_session
+    original_current_model = predictor._current_model
+    original_metrics = predictor._metrics
+    
+    predictor._ml_models = {}
+    predictor._dl_session = None
+    predictor._current_model = "rf"
+    predictor._metrics = {}
+    
     yield predictor
-    predictor._model = original_model
+    
+    # Restore
+    predictor._ml_models = original_ml_models
+    predictor._dl_session = original_dl_session
+    predictor._current_model = original_current_model
+    predictor._metrics = original_metrics
 
 
 # ─────────────────────────────────────────────────────────────

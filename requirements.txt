@@ -13,6 +13,13 @@ numpy==1.26.4
 # --- Machine Learning ---
 scikit-learn==1.4.2
 joblib==1.4.2
+xgboost==2.1.1
+lightgbm==4.3.0
+
+# --- Deep Learning ---
+torch==2.3.0
+onnx==1.16.0
+onnxruntime==1.18.0
 
 # --- Backend API ---
 fastapi==0.111.0
