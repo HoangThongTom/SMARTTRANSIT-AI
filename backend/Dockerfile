@@ -2,7 +2,7 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# System deps
+# System deps (curl cần cho healthcheck của docker-compose)
 RUN apt-get update && apt-get install -y \
     curl \
     gcc \
@@ -10,13 +10,14 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Python deps
-COPY ../requirements.txt /app/requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r /app/requirements.txt
 
-# Copy source
-COPY . /app/backend/
-COPY ../ai_core /app/ai_core
-COPY ../database /app/database
+# Copy source (build context là thư mục gốc project)
+COPY backend /app/backend
+COPY ai_core /app/ai_core
+COPY database /app/database
+COPY shared /app/shared
 
 WORKDIR /app/backend
 

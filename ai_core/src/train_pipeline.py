@@ -4,15 +4,17 @@ Train, evaluate và lưu model dự báo kẹt xe.
 """
 
 import os
+import sys
 import json
 import joblib
-import numpy as np
-import pandas as pd
+from pathlib import Path
 from datetime import datetime
+
+import pandas as pd
+from dotenv import load_dotenv
 from loguru import logger
 
-from sklearn.ensemble import RandomForestClassifier, GradientBoostingClassifier
-from sklearn.preprocessing import StandardScaler
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
     accuracy_score, classification_report,
     confusion_matrix, f1_score
@@ -22,31 +24,18 @@ from sklearn.model_selection import cross_val_score, GridSearchCV
 # ─────────────────────────────────────────────────────────────
 # CONFIG
 # ─────────────────────────────────────────────────────────────
-TRAIN_PATH   = "ai_core/models/train_data.parquet"
-TEST_PATH    = "ai_core/models/test_data.parquet"
-MODEL_PATH   = "ai_core/models/traffic_model.joblib"
-SCALER_PATH  = "ai_core/models/scaler.joblib"
-METRICS_PATH = "ai_core/models/metrics.json"
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+load_dotenv(ROOT / ".env")
 
-TARGET_COL = "congestion_level"
+from shared.features import FEATURE_COLS, TARGET_COL, CONGESTION_LABELS  # noqa: E402
 
-FEATURE_COLS = [
-    "hour", "day_of_week", "month",
-    "is_holiday", "is_weekend", "is_rush_hour",
-    "weather_encoded", "vehicle_count",
-    "hour_sin", "hour_cos",
-    "dow_sin", "dow_cos",
-    "month_sin", "month_cos",
-    "speed_lag1h", "speed_lag24h",
-    "speed_rolling3h", "lanes",
-]
-
-CONGESTION_LABELS = {
-    0: "Thông thoáng",
-    1: "Chậm",
-    2: "Kẹt nhẹ",
-    3: "Kẹt nặng"
-}
+MODEL_DIR    = ROOT / "ai_core" / "models"
+TRAIN_PATH   = str(MODEL_DIR / "train_data.parquet")
+TEST_PATH    = str(MODEL_DIR / "test_data.parquet")
+MODEL_PATH   = str(MODEL_DIR / "traffic_model.joblib")
+METRICS_PATH = str(MODEL_DIR / "metrics.json")
 
 
 # ─────────────────────────────────────────────────────────────
@@ -60,11 +49,6 @@ def load_data():
     train_df = pd.read_parquet(TRAIN_PATH)
     test_df = pd.read_parquet(TEST_PATH)
 
-    # ❌ DÒNG CŨ BỊ LỖI (Lấy thừa các cột text như road_type, segment_id...):
-    # X_train = train_df.drop(columns=[TARGET_COL])
-    # X_test = test_df.drop(columns=[TARGET_COL])
-
-    # ✅ DÒNG MỚI ĐÃ SỬA (Chỉ trích xuất đúng các cột số nằm trong FEATURE_COLS):
     X_train = train_df[FEATURE_COLS]
     X_test = test_df[FEATURE_COLS]
 
@@ -73,23 +57,11 @@ def load_data():
 
     logger.success(f"  Train: {X_train.shape} | Test: {X_test.shape}")
     logger.info(f"  Features: {len(FEATURE_COLS)} cột")
-    
     return X_train, y_train, X_test, y_test, FEATURE_COLS
-# ─────────────────────────────────────────────────────────────
-# BƯỚC 2: SCALING
-# ─────────────────────────────────────────────────────────────
-def scale_features(X_train, X_test):
-    logger.info("⚖️  Chuẩn hóa features (StandardScaler)...")
-    scaler = StandardScaler()
-    X_train_scaled = scaler.fit_transform(X_train)
-    X_test_scaled  = scaler.transform(X_test)
-    joblib.dump(scaler, SCALER_PATH)
-    logger.success(f"  ✅ Scaler saved: {SCALER_PATH}")
-    return X_train_scaled, X_test_scaled, scaler
 
 
 # ─────────────────────────────────────────────────────────────
-# BƯỚC 3: TRAIN RANDOM FOREST (model chính)
+# BƯỚC 2: TRAIN RANDOM FOREST (model chính)
 # ─────────────────────────────────────────────────────────────
 def train_random_forest(X_train, y_train):
     logger.info("🌳 Train Random Forest Classifier...")
@@ -108,7 +80,7 @@ def train_random_forest(X_train, y_train):
 
 
 # ─────────────────────────────────────────────────────────────
-# BƯỚC 4: HYPERPARAMETER TUNING (optional, tốn thời gian)
+# BƯỚC 3: HYPERPARAMETER TUNING (optional, tốn thời gian)
 # ─────────────────────────────────────────────────────────────
 def tune_model(X_train, y_train, quick=True):
     """
@@ -144,7 +116,7 @@ def tune_model(X_train, y_train, quick=True):
 
 
 # ─────────────────────────────────────────────────────────────
-# BƯỚC 5: EVALUATION
+# BƯỚC 4: EVALUATION
 # ─────────────────────────────────────────────────────────────
 def evaluate_model(model, X_test, y_test, feature_names):
     logger.info("📊 Đánh giá model trên tập Test...")
@@ -182,7 +154,7 @@ def evaluate_model(model, X_test, y_test, feature_names):
 
 
 # ─────────────────────────────────────────────────────────────
-# BƯỚC 6: CROSS VALIDATION
+# BƯỚC 5: CROSS VALIDATION
 # ─────────────────────────────────────────────────────────────
 def cross_validate(model, X_train, y_train):
     logger.info("🔄 Cross Validation (5-fold)...")
@@ -193,19 +165,19 @@ def cross_validate(model, X_train, y_train):
 
 
 # ─────────────────────────────────────────────────────────────
-# BƯỚC 7: SAVE MODEL
+# BƯỚC 6: SAVE MODEL
 # ─────────────────────────────────────────────────────────────
 def save_model(model, metrics: dict):
-    os.makedirs("ai_core/models", exist_ok=True)
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
     joblib.dump(model, MODEL_PATH)
-    with open(METRICS_PATH, "w") as f:
+    with open(METRICS_PATH, "w", encoding="utf-8") as f:
         json.dump(metrics, f, indent=2, ensure_ascii=False)
 
     logger.success(f"""
 ╔══════════════════════════════════════════╗
 ║     🎉 MODEL TRAINING HOÀN THÀNH!     ║
 ╠══════════════════════════════════════════╣
-║  Model    : {MODEL_PATH:<28} ║
+║  Model    : {Path(MODEL_PATH).name:<28} ║
 ║  Accuracy : {metrics['accuracy']*100:.2f}%                        ║
 ║  F1 Score : {metrics['f1_weighted']:.4f}                       ║
 ╚══════════════════════════════════════════╝
@@ -223,20 +195,17 @@ def run(tune=False):
     # Load
     X_train, y_train, X_test, y_test, feature_names = load_data()
 
-    # Scale
-    X_train_s, X_test_s, scaler = scale_features(X_train, X_test)
-
-    # Train
+    # Train (Random Forest không cần chuẩn hoá dữ liệu)
     if tune:
-        model = tune_model(X_train_s, y_train, quick=True)
+        model = tune_model(X_train, y_train, quick=True)
     else:
-        model = train_random_forest(X_train_s, y_train)
+        model = train_random_forest(X_train, y_train)
 
     # Cross-validate
-    cv_mean, cv_std = cross_validate(model, X_train_s, y_train)
+    cv_mean, cv_std = cross_validate(model, X_train, y_train)
 
     # Evaluate
-    metrics = evaluate_model(model, X_test_s, y_test, feature_names)
+    metrics = evaluate_model(model, X_test, y_test, feature_names)
     metrics["cv_mean"] = round(float(cv_mean), 4)
     metrics["cv_std"]  = round(float(cv_std), 4)
 

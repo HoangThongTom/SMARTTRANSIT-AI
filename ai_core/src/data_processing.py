@@ -4,34 +4,32 @@ Clean, transform và tạo features từ dữ liệu giao thông thô.
 """
 
 import os
+import sys
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
+from dotenv import load_dotenv
 from loguru import logger
 from sqlalchemy import create_engine
 
 # ─────────────────────────────────────────────────────────────
 # CONFIG
 # ─────────────────────────────────────────────────────────────
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://smartuser:smartpass123@localhost:5432/smarttransit")
-OUTPUT_TRAIN = "ai_core/models/train_data.parquet"
-OUTPUT_TEST  = "ai_core/models/test_data.parquet"
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+load_dotenv(ROOT / ".env")
 
-FEATURE_COLS = [
-    "hour", "day_of_week", "month",
-    "is_holiday", "is_weekend", "is_rush_hour",
-    "weather_encoded", "vehicle_count",
-    "hour_sin", "hour_cos",          # Cyclic encoding cho giờ
-    "dow_sin", "dow_cos",            # Cyclic encoding cho ngày
-    "month_sin", "month_cos",        # Cyclic encoding cho tháng
-    "speed_lag1h", "speed_lag24h",   # Lag features
-    "speed_rolling3h",               # Rolling average
-]
+from shared.features import FEATURE_COLS, TARGET_COL, WEATHER_MAP  # noqa: E402
 
-TARGET_COL = "congestion_level"
-
-WEATHER_MAP = {
-    "clear": 0, "fog": 1, "rain": 2, "heavy_rain": 3
-}
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "postgresql://smartuser:smartpass123@localhost:5432/smarttransit"
+)
+MODEL_DIR = ROOT / "ai_core" / "models"
+OUTPUT_TRAIN = str(MODEL_DIR / "train_data.parquet")
+OUTPUT_TEST = str(MODEL_DIR / "test_data.parquet")
 
 
 # ─────────────────────────────────────────────────────────────
@@ -69,16 +67,17 @@ def load_raw_data(engine) -> pd.DataFrame:
 def clean_data(df: pd.DataFrame) -> pd.DataFrame:
     logger.info("🧹 Làm sạch dữ liệu...")
     original_len = len(df)
+    df = df.copy()
 
     # 2.1 Xử lý missing values
-    df["avg_speed_kmh"].fillna(df["avg_speed_kmh"].median(), inplace=True)
-    df["vehicle_count"].fillna(df["vehicle_count"].median(), inplace=True)
-    df["weather_condition"].fillna("clear", inplace=True)
+    df["avg_speed_kmh"] = df["avg_speed_kmh"].fillna(df["avg_speed_kmh"].median())
+    df["vehicle_count"] = df["vehicle_count"].fillna(df["vehicle_count"].median())
+    df["weather_condition"] = df["weather_condition"].fillna("clear")
 
-    # 2.2 Loại bỏ outliers (speed < 0 hoặc > 150 km/h)
+    # 2.2 Loại bỏ outliers (speed < 0 hoặc > 120 km/h)
     before = len(df)
     df = df[(df["avg_speed_kmh"] >= 0) & (df["avg_speed_kmh"] <= 120)]
-    df = df[(df["vehicle_count"] >= 0) & (df["vehicle_count"] <= 2000)]
+    df = df[(df["vehicle_count"] >= 0) & (df["vehicle_count"] <= 2000)].copy()
     logger.info(f"  Loại bỏ {before - len(df):,} outliers")
 
     # 2.3 Đảm bảo kiểu dữ liệu
@@ -116,31 +115,23 @@ def engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     df["month_sin"] = np.sin(2 * np.pi * df["month"] / 12)
     df["month_cos"] = np.cos(2 * np.pi * df["month"] / 12)
 
-    # 3.4 Lag features (speed của 1 giờ và 24 giờ trước)
-    df["speed_lag1h"]  = df.groupby("segment_id")["avg_speed_kmh"].shift(2)   # 2 records = 1h
-    df["speed_lag24h"] = df.groupby("segment_id")["avg_speed_kmh"].shift(48)  # 48 records = 24h
+    # 3.4 Lag features (dữ liệu 30 phút/bản ghi: 2 bản ghi = 1 giờ, 48 bản ghi = 24 giờ)
+    df["speed_lag1h"]  = df.groupby("segment_id")["avg_speed_kmh"].shift(2)
+    df["speed_lag24h"] = df.groupby("segment_id")["avg_speed_kmh"].shift(48)
 
     # 3.5 Rolling average (3 giờ qua)
     df["speed_rolling3h"] = df.groupby("segment_id")["avg_speed_kmh"].transform(
         lambda x: x.rolling(6, min_periods=1).mean()
     )
 
-    # 3.6 District encoding
-    district_dummies = pd.get_dummies(df["district_code"], prefix="dist", drop_first=True)
-    df = pd.concat([df, district_dummies], axis=1)
-
-    # 3.7 Road type encoding
-    road_dummies = pd.get_dummies(df["road_type"], prefix="road", drop_first=True)
-    df = pd.concat([df, road_dummies], axis=1)
-
     # Điền NaN từ lag features bằng median
     for col in ["speed_lag1h", "speed_lag24h", "speed_rolling3h"]:
-        df[col].fillna(df["avg_speed_kmh"].median(), inplace=True)
+        df[col] = df[col].fillna(df["avg_speed_kmh"].median())
 
     # Boolean → int
     df["is_holiday"] = df["is_holiday"].astype(int)
 
-    logger.success(f"  ✅ {len(df.columns)} features sau engineering")
+    logger.success(f"  ✅ {len(FEATURE_COLS)} features sau engineering")
     return df
 
 
@@ -161,9 +152,11 @@ def time_based_split(df: pd.DataFrame, test_ratio=0.2):
 # BƯỚC 5: EXPORT
 # ─────────────────────────────────────────────────────────────
 def export_data(train: pd.DataFrame, test: pd.DataFrame):
-    os.makedirs("ai_core/models", exist_ok=True)
-    train.to_parquet(OUTPUT_TRAIN, index=False)
-    test.to_parquet(OUTPUT_TEST, index=False)
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+    # Chỉ giữ các cột cần cho train: đặc trưng + nhãn + thông tin định danh
+    keep_cols = ["segment_id", "recorded_at", TARGET_COL] + FEATURE_COLS
+    train[keep_cols].to_parquet(OUTPUT_TRAIN, index=False)
+    test[keep_cols].to_parquet(OUTPUT_TEST, index=False)
     logger.success(f"  ✅ Saved: {OUTPUT_TRAIN}, {OUTPUT_TEST}")
 
     # Stats

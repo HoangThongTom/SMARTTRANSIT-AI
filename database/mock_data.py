@@ -7,15 +7,18 @@ import os
 import random
 import numpy as np
 import psycopg2
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from dotenv import load_dotenv
 from loguru import logger
 
 # ─────────────────────────────────────────────────────────────
 # CONFIG
 # ─────────────────────────────────────────────────────────────
+ROOT = Path(__file__).resolve().parents[1]
+load_dotenv(ROOT / ".env")
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://smartuser:smartpass123@localhost:5432/smarttransit")
-MONTHS_HISTORY = 6          # Sinh 6 tháng dữ liệu lịch sử
-RECORDS_PER_SEGMENT = 2160  # ~1 record/giờ trong 90 ngày
+MONTHS_HISTORY = 6          # Sinh 6 tháng dữ liệu lịch sử (30 bản ghi/ngày/đường, mỗi 30 phút)
 
 # ─────────────────────────────────────────────────────────────
 # DỮ LIỆU CÁC QUẬN/HUYỆN TP.HCM
@@ -203,24 +206,36 @@ def get_weather(month: int, hour: int) -> str:
 
 
 # ─────────────────────────────────────────────────────────────
-# CÁC NGÀY LỄ VIỆT NAM 2024
+# CÁC NGÀY LỄ VIỆT NAM (sinh theo năm của dữ liệu, không cố định năm)
 # ─────────────────────────────────────────────────────────────
-HOLIDAYS_2024 = [
-    datetime(2024, 1, 1),   # Tết Dương lịch
-    datetime(2024, 2, 8),   # Mùng 1 Tết Giáp Thìn
-    datetime(2024, 2, 9),   # Mùng 2 Tết
-    datetime(2024, 2, 10),  # Mùng 3 Tết
-    datetime(2024, 2, 11),  # Mùng 4 Tết
-    datetime(2024, 2, 12),  # Mùng 5 Tết
-    datetime(2024, 4, 18),  # Giỗ Tổ Hùng Vương
-    datetime(2024, 4, 30),  # Ngày Giải phóng
-    datetime(2024, 5, 1),   # Quốc tế Lao động
-    datetime(2024, 9, 2),   # Quốc khánh
-]
+# Ngày mùng 1 Tết Nguyên Đán (dương lịch) theo từng năm
+TET_FIRST_DAY = {
+    2024: (2, 10), 2025: (1, 29), 2026: (2, 17),
+    2027: (2, 6), 2028: (1, 26), 2029: (2, 13), 2030: (2, 3),
+}
 
 
-def is_holiday(dt: datetime) -> bool:
-    return dt.date() in [h.date() for h in HOLIDAYS_2024]
+def build_holiday_dates(start_year: int, end_year: int) -> set:
+    """Tạo tập ngày lễ cho khoảng năm của dữ liệu (lễ dương lịch + 5 ngày Tết)."""
+    holidays = set()
+    for year in range(start_year, end_year + 1):
+        holidays.update({
+            date(year, 1, 1),   # Tết Dương lịch
+            date(year, 4, 30),  # Ngày Giải phóng
+            date(year, 5, 1),   # Quốc tế Lao động
+            date(year, 9, 2),   # Quốc khánh
+        })
+        if year in TET_FIRST_DAY:
+            month, day = TET_FIRST_DAY[year]
+            first = date(year, month, day)
+            # Gộp Tết từ giao thừa đến mùng 4
+            for offset in range(-1, 4):
+                holidays.add(first + timedelta(days=offset))
+    return holidays
+
+
+def is_holiday(dt: datetime, holidays: set) -> bool:
+    return dt.date() in holidays
 
 
 # ─────────────────────────────────────────────────────────────
@@ -265,6 +280,7 @@ def seed_database():
         logger.info("📊 Sinh dữ liệu lịch sử giao thông (6 tháng)...")
         end_date = datetime.now()
         start_date = end_date - timedelta(days=30 * MONTHS_HISTORY)
+        holidays = build_holiday_dates(start_date.year, end_date.year + 1)
 
         total_records = 0
         batch = []
@@ -287,7 +303,7 @@ def seed_database():
                         weather = get_weather(dt.month, hour)
                         is_rain = "rain" in weather
                         level, speed, vehicles = get_congestion_level(base_prob, is_rain)
-                        holiday = is_holiday(dt)
+                        holiday = is_holiday(dt, holidays)
 
                         batch.append((
                             seg["segment_id"], dt, hour, dow, dt.month,
@@ -322,17 +338,19 @@ def seed_database():
 
         logger.success(f"  ✅ {total_records:,} records giao thông")
 
-        # 4. Insert Special Events
+        # 4. Insert Special Events (thời gian tính tương đối theo ngày seed)
         logger.info("📅 Insert sự kiện đặc biệt...")
+        now = datetime.now()
+        event_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
         events = [
-            ("Tết Nguyên Đán Giáp Thìn", "holiday",
-             datetime(2024, 2, 8), datetime(2024, 2, 14), "TP.HCM", 3),
+            ("Tết Nguyên Đán", "holiday",
+             event_day - timedelta(days=40), event_day - timedelta(days=34), "TP.HCM", 3),
             ("Đua xe F1 Night Race", "sport",
-             datetime(2024, 11, 15), datetime(2024, 11, 17), "Quận 1", 3),
+             event_day - timedelta(days=50), event_day - timedelta(days=48), "Quận 1", 3),
             ("Hội chợ Du lịch Quốc tế TPHCM", "concert",
-             datetime(2024, 9, 5), datetime(2024, 9, 8), "Quận 1", 2),
-            ("Marathon TP.HCM 2024", "sport",
-             datetime(2024, 10, 27), datetime(2024, 10, 27), "Quận 1-3", 2),
+             event_day - timedelta(days=95), event_day - timedelta(days=92), "Quận 1", 2),
+            ("Marathon TP.HCM", "sport",
+             event_day - timedelta(days=70), event_day - timedelta(days=70), "Quận 1-3", 2),
         ]
         for ev in events:
             cur.execute("""

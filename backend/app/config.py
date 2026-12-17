@@ -3,6 +3,9 @@ SmartTransit AI — Database Configuration & Connection
 """
 
 import os
+from pathlib import Path
+
+from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
 from loguru import logger
@@ -10,17 +13,28 @@ from loguru import logger
 # ─────────────────────────────────────────────────────────────
 # ENVIRONMENT CONFIG
 # ─────────────────────────────────────────────────────────────
+ROOT_DIR = Path(__file__).resolve().parents[2]
+load_dotenv(ROOT_DIR / ".env")
+
+
+def _resolve_path(value: str) -> str:
+    """Đổi đường dẫn tương đối (trong .env) thành đường dẫn tính từ gốc project."""
+    path = Path(value)
+    return str(path if path.is_absolute() else ROOT_DIR / path)
+
+
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
     "postgresql://smartuser:smartpass123@localhost:5432/smarttransit"
 )
 
-MODEL_PATH  = os.getenv("MODEL_PATH",  "ai_core/models/traffic_model.joblib")
-SCALER_PATH = os.getenv("SCALER_PATH", "ai_core/models/scaler.joblib")
+MODEL_PATH = _resolve_path(
+    os.getenv("MODEL_PATH", "ai_core/models/traffic_model.joblib")
+)
 
 API_HOST = os.getenv("API_HOST", "0.0.0.0")
 API_PORT = int(os.getenv("API_PORT", "8000"))
-DEBUG    = os.getenv("DEBUG", "false").lower() == "true"
+DEBUG = os.getenv("DEBUG", "false").lower() == "true"
 
 
 # ─────────────────────────────────────────────────────────────

@@ -11,6 +11,15 @@ from loguru import logger
 from pydantic import BaseModel, Field
 from typing import Optional
 
+from shared.features import (
+    FEATURE_COLS,
+    WEATHER_MAP,
+    CONGESTION_LABELS,
+    CONGESTION_COLORS,
+    SPEED_ESTIMATES,
+)
+
+
 # ─────────────────────────────────────────────────────────────
 # SCHEMA INPUT
 # ─────────────────────────────────────────────────────────────
@@ -21,9 +30,12 @@ class PredictionInput(BaseModel):
     month: int = Field(..., ge=1, le=12, example=6)
     is_holiday: bool = Field(False, example=False)
     weather_condition: str = Field("clear", example="rain", description="clear/rain/heavy_rain/fog")
-    avg_speed_kmh: Optional[float] = Field(None, ge=0, le=120, example=25.5)
     vehicle_count: Optional[int] = Field(None, ge=0, example=450)
     lanes: int = Field(4, ge=1, le=10, example=4)
+    # Tốc độ lịch sử. Backend tự lấy từ DB nếu để trống.
+    speed_lag1h: Optional[float] = Field(None, ge=0, le=120, description="Tốc độ 1 giờ trước")
+    speed_lag24h: Optional[float] = Field(None, ge=0, le=120, description="Tốc độ 24 giờ trước")
+    speed_rolling3h: Optional[float] = Field(None, ge=0, le=120, description="Tốc độ trung bình 3 giờ qua")
 
 
 class PredictionOutput(BaseModel):
@@ -40,29 +52,6 @@ class PredictionOutput(BaseModel):
 # ─────────────────────────────────────────────────────────────
 # CONSTANTS
 # ─────────────────────────────────────────────────────────────
-WEATHER_MAP = {"clear": 0, "fog": 1, "rain": 2, "heavy_rain": 3}
-
-CONGESTION_LABELS = {
-    0: "Thông thoáng",
-    1: "Chậm",
-    2: "Kẹt nhẹ",
-    3: "Kẹt nặng"
-}
-
-CONGESTION_COLORS = {
-    0: "#27ae60",   # Xanh lá
-    1: "#f39c12",   # Vàng
-    2: "#e67e22",   # Cam
-    3: "#c0392b"    # Đỏ
-}
-
-SPEED_ESTIMATES = {
-    0: (45, 70),    # Thông thoáng
-    1: (20, 45),    # Chậm
-    2: (8, 20),     # Kẹt nhẹ
-    3: (2, 8)       # Kẹt nặng
-}
-
 RECOMMENDATIONS = {
     0: "✅ Đường thông thoáng, có thể di chuyển bình thường.",
     1: "🟡 Giao thông chậm. Nên xuất phát sớm 10-15 phút.",
@@ -79,88 +68,40 @@ class TrafficPredictor:
 
     _instance = None
     _model = None
-    _scaler = None
     _metrics = None
-    _feature_names = None
 
     def __new__(cls):
         if cls._instance is None:
             cls._instance = super().__new__(cls)
         return cls._instance
 
-    def load(self, model_path: str, scaler_path: str, metrics_path: str = None):
-        """Load model, scaler và metadata."""
+    def load(self, model_path: str, metrics_path: str = None):
+        """Load model và metadata."""
         model_path = Path(model_path)
-        scaler_path = Path(scaler_path)
-
         if not model_path.exists():
             raise FileNotFoundError(f"Model không tìm thấy: {model_path}")
-        if not scaler_path.exists():
-            raise FileNotFoundError(f"Scaler không tìm thấy: {scaler_path}")
 
-        self._model  = joblib.load(model_path)
-        self._scaler = joblib.load(scaler_path)
+        self._model = joblib.load(model_path)
 
         if metrics_path and Path(metrics_path).exists():
             with open(metrics_path) as f:
                 self._metrics = json.load(f)
-                self._feature_names = self._metrics.get("feature_names", [])
 
         logger.success(f"✅ Model loaded: {model_path.name}")
         return self
 
     @property
     def is_loaded(self) -> bool:
-        return self._model is not None and self._scaler is not None
+        return self._model is not None
 
-    def _build_feature_vector(self, inp: PredictionInput) -> np.ndarray:
-        """Chuyển đổi input thành vector features khớp với training."""
-        is_weekend   = int(inp.day_of_week >= 5)
-        is_rush_hour = int(
-            (6 <= inp.hour <= 8) or (16 <= inp.hour <= 19)
-        )
-        weather_enc  = WEATHER_MAP.get(inp.weather_condition, 0)
-
-        # Giả sử speed nếu không có
-        if inp.avg_speed_kmh is None:
-            # Ước lượng dựa trên giờ
-            hour_prob = self._estimate_congestion_prob(inp.hour, inp.day_of_week)
-            if hour_prob < 0.3:
-                inp.avg_speed_kmh = 55.0
-            elif hour_prob < 0.6:
-                inp.avg_speed_kmh = 30.0
-            else:
-                inp.avg_speed_kmh = 12.0
-
-        vehicle_count = inp.vehicle_count or 300
-
-        # Cyclic encoding
-        hour_sin  = np.sin(2 * np.pi * inp.hour / 24)
-        hour_cos  = np.cos(2 * np.pi * inp.hour / 24)
-        dow_sin   = np.sin(2 * np.pi * inp.day_of_week / 7)
-        dow_cos   = np.cos(2 * np.pi * inp.day_of_week / 7)
-        month_sin = np.sin(2 * np.pi * inp.month / 12)
-        month_cos = np.cos(2 * np.pi * inp.month / 12)
-
-        features = [
-            inp.hour, inp.day_of_week, inp.month,
-            int(inp.is_holiday), is_weekend, is_rush_hour,
-            weather_enc, inp.avg_speed_kmh, vehicle_count,
-            hour_sin, hour_cos,
-            dow_sin, dow_cos,
-            month_sin, month_cos,
-            inp.avg_speed_kmh,   # speed_lag1h (dùng current)
-            inp.avg_speed_kmh,   # speed_lag24h
-            inp.avg_speed_kmh,   # speed_rolling3h
-            inp.lanes,
-        ]
-
-        # Pad thêm zeros cho district/road one-hot nếu model expect nhiều features hơn
-        n_expected = self._model.n_features_in_
-        while len(features) < n_expected:
-            features.append(0)
-
-        return np.array(features[:n_expected]).reshape(1, -1)
+    def _fallback_speed(self, hour: int, dow: int) -> float:
+        """Tốc độ ước lượng theo giờ, dùng khi không có lịch sử trong DB."""
+        prob = self._estimate_congestion_prob(hour, dow)
+        if prob < 0.3:
+            return 55.0
+        if prob < 0.6:
+            return 30.0
+        return 12.0
 
     def _estimate_congestion_prob(self, hour: int, dow: int) -> float:
         """Ước lượng xác suất kẹt theo giờ (backup khi không có speed)."""
@@ -175,19 +116,58 @@ class TrafficPredictor:
             base *= 0.65
         return base
 
+    def _build_feature_vector(self, inp: PredictionInput) -> np.ndarray:
+        """Chuyển input thành vector features khớp đúng thứ tự FEATURE_COLS."""
+        is_weekend = int(inp.day_of_week >= 5)
+        is_rush_hour = int((6 <= inp.hour <= 8) or (16 <= inp.hour <= 19))
+        weather_enc = WEATHER_MAP.get(inp.weather_condition, 0)
+
+        # Không có lịch sử thì ước lượng theo giờ, không dùng tốc độ hiện tại.
+        fallback = self._fallback_speed(inp.hour, inp.day_of_week)
+        lag1h = inp.speed_lag1h if inp.speed_lag1h is not None else fallback
+        lag24h = inp.speed_lag24h if inp.speed_lag24h is not None else fallback
+        rolling3h = inp.speed_rolling3h if inp.speed_rolling3h is not None else fallback
+        vehicle_count = inp.vehicle_count if inp.vehicle_count is not None else 300
+
+        values = {
+            "hour": inp.hour,
+            "day_of_week": inp.day_of_week,
+            "month": inp.month,
+            "is_holiday": int(inp.is_holiday),
+            "is_weekend": is_weekend,
+            "is_rush_hour": is_rush_hour,
+            "weather_encoded": weather_enc,
+            "vehicle_count": vehicle_count,
+            "hour_sin": np.sin(2 * np.pi * inp.hour / 24),
+            "hour_cos": np.cos(2 * np.pi * inp.hour / 24),
+            "dow_sin": np.sin(2 * np.pi * inp.day_of_week / 7),
+            "dow_cos": np.cos(2 * np.pi * inp.day_of_week / 7),
+            "month_sin": np.sin(2 * np.pi * inp.month / 12),
+            "month_cos": np.cos(2 * np.pi * inp.month / 12),
+            "speed_lag1h": lag1h,
+            "speed_lag24h": lag24h,
+            "speed_rolling3h": rolling3h,
+            "lanes": inp.lanes,
+        }
+        vector = [values[col] for col in FEATURE_COLS]
+        return np.array(vector, dtype=float).reshape(1, -1)
+
     def predict(self, inp: PredictionInput) -> PredictionOutput:
         """Thực hiện dự báo."""
         if not self.is_loaded:
             raise RuntimeError("Model chưa được load. Gọi predictor.load() trước.")
 
         X = self._build_feature_vector(inp)
-        X_scaled = self._scaler.transform(X)
+        predicted_level = int(self._model.predict(X)[0])
+        raw_probs = self._model.predict_proba(X)[0]
 
-        predicted_level = int(self._model.predict(X_scaled)[0])
-        probabilities = self._model.predict_proba(X_scaled)[0]
-        confidence = float(probabilities[predicted_level])
+        # Ghép xác suất với đúng nhãn lớp của model (tránh lệch thứ tự).
+        class_probs = {
+            int(cls): float(p)
+            for cls, p in zip(self._model.classes_, raw_probs)
+        }
+        confidence = class_probs.get(predicted_level, 0.0)
 
-        # Ước tính tốc độ dựa vào level
         speed_min, speed_max = SPEED_ESTIMATES[predicted_level]
         estimated_speed = (speed_min + speed_max) / 2
 
@@ -198,8 +178,8 @@ class TrafficPredictor:
             congestion_color=CONGESTION_COLORS[predicted_level],
             confidence=round(confidence, 3),
             probabilities={
-                CONGESTION_LABELS[i]: round(float(p), 3)
-                for i, p in enumerate(probabilities)
+                CONGESTION_LABELS[i]: round(class_probs.get(i, 0.0), 3)
+                for i in range(4)
             },
             estimated_speed_kmh=round(estimated_speed, 1),
             recommendation=RECOMMENDATIONS[predicted_level],
@@ -211,6 +191,7 @@ class TrafficPredictor:
             "loaded": self.is_loaded,
             "model_type": type(self._model).__name__ if self._model else None,
             "n_features": getattr(self._model, "n_features_in_", None),
+            "feature_names": FEATURE_COLS,
             "metrics": self._metrics,
         }
 

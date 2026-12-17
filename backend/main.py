@@ -4,7 +4,8 @@ REST API cho hệ thống dự báo kẹt xe TP.HCM
 """
 
 import os
-from datetime import datetime
+import json
+from datetime import datetime, timedelta
 from typing import Optional, List
 from contextlib import asynccontextmanager
 
@@ -15,7 +16,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import text
 from loguru import logger
 
-from app.config import get_db, check_db_connection, MODEL_PATH, SCALER_PATH
+from app.config import get_db, check_db_connection, MODEL_PATH
 from app.Predictor import predictor, PredictionInput, PredictionOutput
 
 # ─────────────────────────────────────────────────────────────
@@ -32,9 +33,8 @@ async def lifespan(app: FastAPI):
 
     # Load AI model
     metrics_path = MODEL_PATH.replace("traffic_model.joblib", "metrics.json")
-    scaler_path  = MODEL_PATH.replace("traffic_model.joblib", "scaler.joblib")
     try:
-        predictor.load(MODEL_PATH, scaler_path, metrics_path)
+        predictor.load(MODEL_PATH, metrics_path)
         logger.success("✅ AI Model loaded thành công")
     except FileNotFoundError as e:
         logger.warning(f"⚠️  {e} — Hãy chạy train_pipeline.py trước")
@@ -50,7 +50,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="SmartTransit AI",
     description="🚌 API dự báo tình trạng kẹt xe TP.HCM bằng Machine Learning",
-    version="1.0.0",
+    version="1.1.0",
     docs_url="/docs",
     redoc_url="/redoc",
     lifespan=lifespan,
@@ -71,7 +71,7 @@ app.add_middleware(
 def root():
     return {
         "name": "SmartTransit AI API",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "status": "running",
         "docs": "/docs",
         "timestamp": datetime.now().isoformat(),
@@ -224,10 +224,78 @@ def get_hourly_stats(
 
 
 # ─────────────────────────────────────────────────────────────
+# AI PREDICTION HELPERS
+# ─────────────────────────────────────────────────────────────
+def _fetch_speed_lags(db: Session, segment_id: str) -> dict:
+    """
+    Lấy tốc độ lịch sử từ DB cho model (dữ liệu 30 phút/bản ghi):
+    - speed_lag1h     : 2 bản ghi trước (~1 giờ)
+    - speed_lag24h    : 48 bản ghi trước (~24 giờ)
+    - speed_rolling3h : trung bình 6 bản ghi gần nhất (~3 giờ)
+    """
+    try:
+        rows = db.execute(text("""
+            SELECT avg_speed_kmh
+            FROM traffic_records
+            WHERE segment_id = :sid AND avg_speed_kmh IS NOT NULL
+            ORDER BY recorded_at DESC
+            LIMIT 49
+        """), {"sid": segment_id}).scalars().all()
+    except Exception as e:
+        logger.warning(f"Không lấy được lịch sử tốc độ cho {segment_id}: {e}")
+        return {}
+
+    if not rows:
+        return {}
+
+    speeds = [float(v) for v in rows]
+    latest = speeds[0]
+    return {
+        "speed_lag1h": speeds[2] if len(speeds) > 2 else latest,
+        "speed_lag24h": speeds[48] if len(speeds) > 48 else latest,
+        "speed_rolling3h": sum(speeds[:6]) / len(speeds[:6]),
+    }
+
+
+def _fill_lags(inp: PredictionInput, lags: dict) -> PredictionInput:
+    """Điền các giá trị lag còn trống từ lịch sử DB."""
+    data = inp.model_dump()
+    for key in ("speed_lag1h", "speed_lag24h", "speed_rolling3h"):
+        if data[key] is None and key in lags:
+            data[key] = lags[key]
+    return PredictionInput(**data)
+
+
+def _save_prediction(db: Session, inp: PredictionInput, result: PredictionOutput):
+    """Ghi kết quả dự báo vào bảng predictions. Lỗi DB không làm hỏng kết quả trả về."""
+    try:
+        now = datetime.now()
+        target = now.replace(hour=inp.hour, minute=0, second=0, microsecond=0)
+        if target < now:
+            target += timedelta(days=1)
+        db.execute(text("""
+            INSERT INTO predictions
+                (segment_id, target_datetime, predicted_level, confidence_score,
+                 model_version, input_features)
+            VALUES (:sid, :target, :level, :conf, 'v1.1', CAST(:features AS JSONB))
+        """), {
+            "sid": inp.segment_id,
+            "target": target,
+            "level": result.congestion_level,
+            "conf": result.confidence,
+            "features": json.dumps(inp.model_dump(), ensure_ascii=False, default=str),
+        })
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.warning(f"Không lưu được prediction: {e}")
+
+
+# ─────────────────────────────────────────────────────────────
 # AI PREDICTION
 # ─────────────────────────────────────────────────────────────
 @app.post("/api/v1/predict", response_model=PredictionOutput, tags=["AI Prediction"])
-def predict_congestion(inp: PredictionInput):
+def predict_congestion(inp: PredictionInput, db: Session = Depends(get_db)):
     """
     Dự báo mức độ kẹt xe cho một đoạn đường.
 
@@ -235,6 +303,7 @@ def predict_congestion(inp: PredictionInput):
     - **hour**: Giờ cần dự báo (0-23)
     - **day_of_week**: Ngày trong tuần (0=Thứ 2, 6=Chủ nhật)
     - **weather_condition**: Thời tiết (clear/rain/heavy_rain/fog)
+    - Các trường `speed_lag*` để trống sẽ được tự lấy từ lịch sử DB.
     """
     if not predictor.is_loaded:
         raise HTTPException(
@@ -242,7 +311,10 @@ def predict_congestion(inp: PredictionInput):
             detail="AI Model chưa sẵn sàng. Vui lòng train model trước: python ai_core/src/train_pipeline.py"
         )
     try:
+        if any(v is None for v in (inp.speed_lag1h, inp.speed_lag24h, inp.speed_rolling3h)):
+            inp = _fill_lags(inp, _fetch_speed_lags(db, inp.segment_id))
         result = predictor.predict(inp)
+        _save_prediction(db, inp, result)
         return result
     except Exception as e:
         logger.error(f"Prediction error: {e}")
@@ -250,17 +322,24 @@ def predict_congestion(inp: PredictionInput):
 
 
 @app.post("/api/v1/predict/batch", tags=["AI Prediction"])
-def predict_batch(inputs: List[PredictionInput]):
+def predict_batch(inputs: List[PredictionInput], db: Session = Depends(get_db)):
     """Dự báo nhiều đoạn đường cùng lúc (tối đa 50)."""
     if len(inputs) > 50:
         raise HTTPException(status_code=400, detail="Tối đa 50 segments mỗi batch")
     if not predictor.is_loaded:
         raise HTTPException(status_code=503, detail="AI Model chưa sẵn sàng")
 
+    lag_cache = {}
     results = []
     for inp in inputs:
         try:
-            results.append(predictor.predict(inp).model_dump())
+            if any(v is None for v in (inp.speed_lag1h, inp.speed_lag24h, inp.speed_rolling3h)):
+                if inp.segment_id not in lag_cache:
+                    lag_cache[inp.segment_id] = _fetch_speed_lags(db, inp.segment_id)
+                inp = _fill_lags(inp, lag_cache[inp.segment_id])
+            res = predictor.predict(inp)
+            _save_prediction(db, inp, res)
+            results.append(res.model_dump())
         except Exception as e:
             results.append({"segment_id": inp.segment_id, "error": str(e)})
 

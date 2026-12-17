@@ -44,7 +44,6 @@ ai_core/models/*.pt
 *.sql.gz
 
 # Docker
-.dockerignore
 
 # IDE
 .vscode/

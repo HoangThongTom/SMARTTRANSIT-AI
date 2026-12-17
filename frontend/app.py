@@ -161,10 +161,19 @@ with st.sidebar:
 
     st.markdown("---")
     st.markdown("### 🔍 Bộ lọc")
-    district_options = ["Tất cả", "Q1", "Q3", "Q5", "BT", "TB", "GV", "PN", "TD"]
-    selected_district = st.selectbox("Quận/Huyện", district_options)
-    if selected_district == "Tất cả":
-        selected_district = None
+    # Lấy danh sách quận từ API; nếu API lỗi thì dùng danh sách mặc định
+    district_map = {"Tất cả": None}
+    segments_data = fetch_segments()
+    if segments_data and segments_data.get("segments"):
+        for seg in segments_data["segments"]:
+            district_map[seg["district_name"]] = seg["district_code"]
+    else:
+        district_map.update({
+            "Quận 1": "Q1", "Quận 3": "Q3", "Quận 5": "Q5", "Bình Thạnh": "BT",
+            "Tân Bình": "TB", "Gò Vấp": "GV", "Phú Nhuận": "PN", "Thủ Đức": "TD",
+        })
+    selected_district_name = st.selectbox("Quận/Huyện", list(district_map.keys()))
+    selected_district = district_map[selected_district_name]
 
     st.markdown("---")
     if st.button("🔄 Làm mới dữ liệu"):
@@ -352,17 +361,20 @@ elif "Dự báo" in page:
     with st.form("predict_form"):
         col1, col2, col3 = st.columns(3)
         with col1:
-            seg_options = {
-                "Q1_NTH_001 — Nguyễn Trãi Q1": "Q1_NTH_001",
-                "Q1_LLO_001 — Lê Lợi Q1": "Q1_LLO_001",
-                "Q3_CMT8_001 — CMT8 Q3": "Q3_CMT8_001",
-                "BT_XVNT_001 — Xô Viết Nghệ Tĩnh": "BT_XVNT_001",
-                "TB_CH_001 — Cộng Hòa Tân Bình": "TB_CH_001",
-                "TD_PVD_001 — Phạm Văn Đồng Thủ Đức": "TD_PVD_001",
-                "GV_NK_001 — Nguyễn Kiệm Gò Vấp": "GV_NK_001",
-            }
+            # Lấy danh sách đoạn đường từ API thay vì hardcode
+            seg_options = {}
+            segments_data = fetch_segments()
+            if segments_data and segments_data.get("segments"):
+                for seg in segments_data["segments"]:
+                    label = f"{seg['segment_id']} — {seg['street_name']} ({seg['district_code']})"
+                    seg_options[label] = {
+                        "segment_id": seg["segment_id"],
+                        "lanes": seg.get("lanes") or 4,
+                    }
+            if not seg_options:
+                seg_options["Q1_NTH_001 — Nguyễn Trãi Q1"] = {"segment_id": "Q1_NTH_001", "lanes": 4}
             selected_seg_label = st.selectbox("🛣️ Đoạn đường", list(seg_options.keys()))
-            segment_id = seg_options[selected_seg_label]
+            selected_seg = seg_options[selected_seg_label]
 
         with col2:
             hour = st.slider("🕐 Giờ cần dự báo", 0, 23, datetime.now().hour)
@@ -380,13 +392,13 @@ elif "Dự báo" in page:
 
     if submitted:
         payload = {
-            "segment_id": segment_id,
+            "segment_id": selected_seg["segment_id"],
             "hour": hour,
             "day_of_week": day_of_week,
             "month": int(month),
             "weather_condition": weather,
             "is_holiday": is_holiday,
-            "lanes": 4,
+            "lanes": int(selected_seg["lanes"]),
         }
 
         with st.spinner("🤖 AI đang phân tích..."):
